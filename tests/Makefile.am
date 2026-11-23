@@ -32,6 +32,7 @@ check_PROGRAMS = \
 	rsa-keygen \
 	ec-keygen \
 	ec-duplicate-key \
+	ec-key-lifetime \
 	ec-derive \
 	ec-derive-prov \
 	ed25519-keygen \
@@ -60,6 +61,7 @@ dist_check_SCRIPTS = \
 	ec-check-privkey.softhsm \
 	ec-cert-store.softhsm \
 	ec-copy.softhsm \
+	ec-key-lifetime.softhsm \
 	ec-keygen.softhsm \
 	ec-derive.softhsm \
 	session-pool-test.sh \
