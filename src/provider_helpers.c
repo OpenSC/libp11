@@ -888,22 +888,66 @@ static int p11_keydata_get_security_bits(const P11_KEYDATA *keydata)
 }
 
 #if OPENSSL_VERSION_NUMBER >= 0x30600000L
-/* Map security bits to security category level. */
+/*
+ * Return the NIST post-quantum security category of the key type.
+ * The values match the OpenSSL default provider: classical algorithms
+ * are not quantum safe and report 0, while post-quantum parameter sets
+ * report the category assigned by their standard.
+ */
 static int p11_keydata_get_security_category(const P11_KEYDATA *keydata)
 {
-	int secbits = p11_keydata_get_security_bits(keydata);
+	if (keydata == NULL)
+		return 0;
 
-	if (secbits >= 256)
-		return 5;
-	if (secbits >= 192)
-		return 4;
-	if (secbits >= 128)
-		return 3;
-	if (secbits >= 112)
+	switch (keydata->type) {
+#ifndef OPENSSL_NO_ML_DSA
+	case EVP_PKEY_ML_DSA_44:
 		return 2;
-	if (secbits >= 80)
+	case EVP_PKEY_ML_DSA_65:
+		return 3;
+	case EVP_PKEY_ML_DSA_87:
+		return 5;
+#endif /* OPENSSL_NO_ML_DSA */
+
+#ifndef OPENSSL_NO_ML_KEM
+	case EVP_PKEY_ML_KEM_512:
 		return 1;
-	return 0;
+	case EVP_PKEY_ML_KEM_768:
+		return 3;
+	case EVP_PKEY_ML_KEM_1024:
+		return 5;
+#endif /* OPENSSL_NO_ML_KEM */
+
+#ifndef OPENSSL_NO_SLH_DSA
+	case EVP_PKEY_SLH_DSA_SHA2_128S:
+	case EVP_PKEY_SLH_DSA_SHA2_128F:
+	case EVP_PKEY_SLH_DSA_SHAKE_128S:
+	case EVP_PKEY_SLH_DSA_SHAKE_128F:
+		return 1;
+
+	case EVP_PKEY_SLH_DSA_SHA2_192S:
+	case EVP_PKEY_SLH_DSA_SHA2_192F:
+	case EVP_PKEY_SLH_DSA_SHAKE_192S:
+	case EVP_PKEY_SLH_DSA_SHAKE_192F:
+		return 3;
+
+	case EVP_PKEY_SLH_DSA_SHA2_256S:
+	case EVP_PKEY_SLH_DSA_SHA2_256F:
+	case EVP_PKEY_SLH_DSA_SHAKE_256S:
+	case EVP_PKEY_SLH_DSA_SHAKE_256F:
+		return 5;
+#endif /* OPENSSL_NO_SLH_DSA */
+
+	/* Not in OpenSSL; NIST levels I and V from the Falcon specification */
+	case EVP_PKEY_FALCON512:
+		return 1;
+	case EVP_PKEY_FALCON1024:
+		return 5;
+
+	default:
+		/* RSA, EC, EdDSA and XDH */
+		return 0;
+	}
 }
 #endif /* OPENSSL_VERSION_NUMBER >= 0x30600000L */
 
@@ -2105,7 +2149,7 @@ int p11_keymgmt_get_params(P11_KEYDATA *keydata, OSSL_PARAM params[])
 		return 0;
 
 #if OPENSSL_VERSION_NUMBER >= 0x30600000L
-	/* EVP_PKEY_get_security_category(), not covered by tests */
+	/* EVP_PKEY_get_security_category() */
 	p = OSSL_PARAM_locate(params, OSSL_PKEY_PARAM_SECURITY_CATEGORY);
 	if (p != NULL && !OSSL_PARAM_set_int(p, category))
 		return 0;
