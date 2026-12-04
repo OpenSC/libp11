@@ -27,6 +27,7 @@ check_PROGRAMS = \
 	dup-key \
 	dup-key-prov \
 	check-all-prov \
+	security-category-prov \
 	rsa-keygen \
 	ec-keygen \
 	ec-duplicate-key \
@@ -94,7 +95,8 @@ dist_check_SCRIPTS = \
 	provider-pkcs11-uri-without-token.softhsm \
 	provider-search-all-matching-tokens.softhsm \
 	provider-genpkey.softhsm \
-	provider-ambiguous-public-key.softhsm
+	provider-ambiguous-public-key.softhsm \
+	provider-security-category.softhsm
 dist_check_DATA = \
 	rsa-cert.der rsa-privkey.der rsa-pubkey.der \
 	ec-cert.der ec-privkey.der ec-pubkey.der \
@@ -116,6 +118,7 @@ check_privkey_prov_SOURCES = check-privkey-prov.c helpers_prov.c
 rsa_pss_sign_prov_SOURCES = rsa-pss-sign-prov.c helpers_prov.c
 rsa_oaep_prov_SOURCES = rsa-oaep-prov.c helpers_prov.c
 check_all_prov_SOURCES = check-all-prov.c helpers_prov.c
+security_category_prov_SOURCES = security-category-prov.c helpers_prov.c
 ec_derive_prov_SOURCES = ec-derive-prov.c helpers_prov.c
 session_pool_test_SOURCES = session-pool-test.c session-pool-under-test.c
 session_pool_test_LDADD = $(OPENSSL_LIBS)
