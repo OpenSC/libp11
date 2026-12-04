@@ -1,0 +1,50 @@
+#!/bin/bash
+
+# Copyright © 2026 Ahmed Semih Ozmekik
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+
+outdir="output.$$"
+. "${srcdir}/common.sh"
+init_db
+
+# RSA and EC keys are required; the other key types are only tested
+# when pkcs11-tool and the token can import them.
+required="rsa ec"
+tested=""
+for type in rsa ec ed25519 ed448 mldsa87 mlkem768; do
+	init_card "${type}"
+	if import_objects "${type}" "${type}" ${ID} server-key privkey pubkey; then
+		tested+=" ${type}"
+	elif [[ " ${required} " == *" ${type} "* ]]; then
+		exit 1
+	else
+		echo "Skipping ${type} keys."
+	fi
+done
+
+unset OPENSSL_ENGINES
+export OPENSSL_MODULES="../src/.libs/"
+export PKCS11_MODULE_PATH="${MODULE}"
+. "${srcdir}/openssl-settings.sh"
+trap cleanup EXIT
+
+for type in ${tested}; do
+	${WRAPPER} ./security-category-prov \
+		"pkcs11:token=${type};object=server-key;type=private;pin-value=${PIN}" \
+		"${srcdir}/${type}-pubkey.der"
+	rc=$?
+	if [[ $rc -eq 77 ]]; then
+		echo "Security category test skipped."
+		rm -rf "$outdir"
+		exit 77
+	elif [[ $rc -ne 0 ]]; then
+		echo "Security category test failed for ${type} keys."
+		exit 1
+	fi
+done
+
+rm -rf "$outdir"
+exit 0
