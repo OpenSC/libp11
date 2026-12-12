@@ -15,6 +15,10 @@ init_db
 required="rsa ec"
 tested=""
 for type in rsa ec ed25519 ed448 mldsa87 mlkem768; do
+	if [[ "${type}" == ed* && "${OPENSSL_ECX}" == "no" ]]; then
+		echo "Skipping ${type} keys: OpenSSL was built without ECX."
+		continue
+	fi
 	init_card "${type}"
 	if import_objects "${type}" "${type}" ${ID} server-key privkey pubkey; then
 		tested+=" ${type}"
