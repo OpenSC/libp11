@@ -81,6 +81,7 @@ TEMP_OPENSSL_CONF_SET=${OPENSSL_CONF+x}
 . ${srcdir}/openssl-settings.sh
 
 OPENSSL_VERSION=$(./openssl_version | cut -d ' ' -f 2)
+OPENSSL_ECX=$(./openssl_version ecx)
 
 # Skip if SoftHSM requires ECDSA_SIG_get0 but current libcrypto doesn't provide it (no-ec build)
 if nm -D "${MODULE}" 2>/dev/null | grep -q ' U ECDSA_SIG_get0' && \

@@ -31,11 +31,21 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 #include <openssl/opensslconf.h>
 #include <openssl/opensslv.h>
 
-int main(void)
+int main(int argc, char **argv)
 {
+	/* "ecx" reports whether Ed25519 and Ed448 are available */
+	if (argc > 1 && !strcmp(argv[1], "ecx")) {
+#ifdef OPENSSL_NO_ECX
+		puts("no");
+#else
+		puts("yes");
+#endif
+		return 0;
+	}
 	puts(OPENSSL_VERSION_TEXT);
 	return 0;
 }
