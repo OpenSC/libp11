@@ -112,7 +112,7 @@ jobs:
         done
 
     - name: Install brew test dependencies (macOS)
-      if: runner.os == 'macOS' && matrix.id != 'macOS-4'
+      if: runner.os == 'macOS'
       run: |
         for package in opensc softhsm; do
           if ! brew list --versions "$package" >/dev/null; then
