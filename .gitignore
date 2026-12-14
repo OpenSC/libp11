@@ -111,5 +111,7 @@ tests/*.log
 tests/*.trs
 tests/*.a
 tests/output.*
+tests/softhsm-paths
+tests/softhsm-paths.tmp
 
 doc/doxygen.conf

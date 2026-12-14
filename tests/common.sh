@@ -26,51 +26,34 @@ echo "Current directory: $(pwd)"
 echo "Source directory: ${srcdir}"
 echo "Output directory: ${outdir}"
 
-# List of directories to search
-SOFTHSM_SEARCH_PATHS=(
-	"/opt/homebrew"
-	"/usr/local/lib/softhsm"
-	"/opt/local/lib/softhsm"
-	"/usr/lib64/pkcs11"
-	"/usr/lib64/softhsm"
-	"/usr/lib/x86_64-linux-gnu/softhsm"
-	"/usr/lib/softhsm"
-	"/usr/lib"
-)
+read_softhsm_paths() {
+	IFS= read -r MODULE &&
+	IFS= read -r PKCS11_TOOL &&
+	IFS= read -r SOFTHSM_TOOL
+}
 
-# # Prefer bin dirs over Cellar; Cellar may contain multiple/old versions and slow down search
-PKCS11_TOOL_SEARCH_PATHS=(
-	"/opt/homebrew/bin"
-	"/usr/local/bin"
-	"/usr/bin"
-	"/opt/homebrew/Cellar"
-)
-
-# Locate the SoftHSM library
-MODULE=$(find "${SOFTHSM_SEARCH_PATHS[@]}" -type f -name "libsofthsm2.so" \
-	-print -quit 2>/dev/null)
-
-# Output the result
-if [[ -n "${MODULE}" ]]; then
-	echo "SoftHSM library found: ${MODULE}"
+# Reuse the suite's discovery result (including empty paths), or discover
+# the paths here if the test was run directly.
+if [[ -n "${LIBP11_SOFTHSM_PATHS:-}" ]]; then
+	read_softhsm_paths <"${LIBP11_SOFTHSM_PATHS}" || exit 99
 else
+	read_softhsm_paths < <(/bin/bash "${srcdir}/find-softhsm.sh") || exit 99
+fi
+
+if [[ -z "${MODULE}" ]]; then
 	echo "Skipping test: SoftHSM library not found. Please install SoftHSM to proceed."
 	exit 77
 fi
-
-# Locate the pkcs11-tool
-PKCS11_TOOL=$(command -v pkcs11-tool 2>/dev/null || true)
+echo "SoftHSM library found: ${MODULE}"
 
 if [[ -z "${PKCS11_TOOL}" ]]; then
-	PKCS11_TOOL=$(find -L "${PKCS11_TOOL_SEARCH_PATHS[@]}" -type f \
-	-name "pkcs11-tool" 2>/dev/null | head -n 1)
-fi
-
-# Output the result
-if [[ -n "${PKCS11_TOOL}" ]]; then
-	echo "pkcs11-tool found: ${PKCS11_TOOL}"
-else
 	echo "Skipping test: 'pkcs11-tool' not found. Please install the tool to proceed."
+	exit 77
+fi
+echo "pkcs11-tool found: ${PKCS11_TOOL}"
+
+if [[ -z "${SOFTHSM_TOOL}" ]]; then
+	echo "Skipping test: No softhsm or softhsm2-util tool found in expected locations."
 	exit 77
 fi
 
@@ -145,35 +128,12 @@ ID=01020304
 
 # Initialize the SoftHSM DB
 init_db() {
-	# Define potential paths for SoftHSM tools
-	local SOFTHSM_TOOL_SEARCH_PATHS=(
-		"/usr/bin/softhsm"
-		"/usr/local/bin/softhsm2-util"
-		"/opt/local/bin/softhsm2-util"
-		"/usr/bin/softhsm2-util"
-		"/opt/homebrew/bin/softhsm2-util"
-	)
-
-	# Detect available SoftHSM tool and configure paths
-	for tool in "${SOFTHSM_TOOL_SEARCH_PATHS[@]}"; do
-		if [[ -x "$tool" ]]; then
-			SOFTHSM_TOOL="$tool"
-			if [[ "$tool" == *softhsm2-util ]]; then
-				export SOFTHSM2_CONF="$outdir/softhsm-testpkcs11.config"
-				SLOT="--free"
-			else
-				export SOFTHSM_CONF="$outdir/softhsm-testpkcs11.config"
-				SLOT="--slot 0"
-			fi
-			break
-		fi
-	done
-
-	# Exit if no tool was found
-	if [[ -z "${SOFTHSM_TOOL}" ]]; then
-		echo "Skipping test: No softhsm or softhsm2-util tool found in expected locations."
-		rm -rf "$outdir"
-		exit 77
+	if [[ "${SOFTHSM_TOOL}" == *softhsm2-util ]]; then
+		export SOFTHSM2_CONF="$outdir/softhsm-testpkcs11.config"
+		SLOT="--free"
+	else
+		export SOFTHSM_CONF="$outdir/softhsm-testpkcs11.config"
+		SLOT="--slot 0"
 	fi
 
 	# Initialize SoftHSM configuration and database
