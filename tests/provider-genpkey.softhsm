@@ -147,19 +147,19 @@ else
 	echo
 fi
 
-if has_mechanism EC-EDWARDS-KEY-PAIR-GEN; then
+if [[ "${OPENSSL_ECX}" != "no" ]] && has_mechanism EC-EDWARDS-KEY-PAIR-GEN; then
 	genpkey ED25519 ed25519-genpkey || exit 1
 	genpkey ED448 ed448-genpkey || exit 1
 else
-	echo "Skipping ED25519/ED448: mechanism not supported."
+	echo "Skipping ED25519/ED448: ECX or mechanism not supported."
 	echo
 fi
 
-if has_mechanism EC-MONTGOMERY-KEY-PAIR-GEN || has_mechanism mechtype-0x1056; then
+if [[ "${OPENSSL_ECX}" != "no" ]] && { has_mechanism EC-MONTGOMERY-KEY-PAIR-GEN || has_mechanism mechtype-0x1056; }; then
 	genpkey X25519 x25519-genpkey || exit 1
 	genpkey X448 x448-genpkey || exit 1
 else
-	echo "Skipping X25519/X448: mechanism not supported."
+	echo "Skipping X25519/X448: ECX or mechanism not supported."
 	echo
 fi
 
