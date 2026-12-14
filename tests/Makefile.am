@@ -1,4 +1,5 @@
-EXTRA_DIST = engines.cnf.in common.sh openssl-settings.sh helpers_prov.h oneshot_common.h
+EXTRA_DIST = engines.cnf.in common.sh find-softhsm.sh openssl-settings.sh helpers_prov.h oneshot_common.h
+CLEANFILES = softhsm-paths softhsm-paths.tmp
 
 AM_CFLAGS = $(OPENSSL_CFLAGS)
 AM_CPPFLAGS = \
@@ -124,6 +125,16 @@ session_pool_test_SOURCES = session-pool-test.c session-pool-under-test.c
 session_pool_test_LDADD = $(OPENSSL_LIBS)
 
 TESTS = $(dist_check_SCRIPTS)
+
+AM_TESTS_ENVIRONMENT = LIBP11_SOFTHSM_PATHS=./softhsm-paths; export LIBP11_SOFTHSM_PATHS;
+
+# Refresh discovery once before running any SoftHSM test, even with make -j.
+# Refreshing discovery should not invalidate existing test logs.
+.PHONY: find-softhsm
+$(filter %.softhsm.log,$(TEST_LOGS)): | find-softhsm
+find-softhsm:
+	$(AM_V_GEN) /bin/bash "$(srcdir)/find-softhsm.sh" >softhsm-paths.tmp && \
+		mv -f softhsm-paths.tmp softhsm-paths
 
 TESTS_ENVIRONMENT =	\
 	LC_ALL="C" \
