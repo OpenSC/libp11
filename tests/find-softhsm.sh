@@ -32,10 +32,22 @@ module_search_paths=(
 	"/usr/lib"
 )
 
-module=$(find "${module_search_paths[@]}" -type f -name "libsofthsm2.so" \
-	-print -quit 2>/dev/null)
+module=${SOFTHSM_MODULE:-}
+softhsm_tool=${SOFTHSM_TOOL:-}
 pkcs11_tool=
-softhsm_tool=
+
+if [[ -z "$module" ]]; then
+	module=$(find "${module_search_paths[@]}" -type f -name "libsofthsm2.so" \
+		-print -quit 2>/dev/null)
+elif [[ ! -f "$module" ]]; then
+	echo "Invalid SOFTHSM_MODULE: $module" >&2
+	exit 1
+fi
+
+if [[ -n "$softhsm_tool" && ( ! -f "$softhsm_tool" || ! -x "$softhsm_tool" ) ]]; then
+	echo "Invalid SOFTHSM_TOOL: $softhsm_tool" >&2
+	exit 1
+fi
 
 if [[ -n "$module" ]]; then
 	pkcs11_tool=$(command -v pkcs11-tool)
@@ -45,7 +57,7 @@ if [[ -n "$module" ]]; then
 			/opt/homebrew/Cellar -type f -name "pkcs11-tool" -print -quit 2>/dev/null)
 	fi
 
-	if [[ -n "$pkcs11_tool" ]]; then
+	if [[ -n "$pkcs11_tool" && -z "$softhsm_tool" ]]; then
 		for tool in /usr/bin/softhsm /usr/local/bin/softhsm2-util \
 			/opt/local/bin/softhsm2-util /usr/bin/softhsm2-util /opt/homebrew/bin/softhsm2-util; do
 			if [[ -x "$tool" ]]; then
