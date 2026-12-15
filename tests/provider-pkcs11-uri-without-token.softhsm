@@ -140,8 +140,112 @@ if has_mechanism RSA-PKCS; then
 		exit 1
 	fi
 
+	# Decrypt file with RSA private key using default padding (OpenSC/libp11#693)
+	${OPENSSL} pkeyutl -provider pkcs11prov -provider default \
+		-propquery "?provider=pkcs11prov" \
+		-inkey ${PRIVATE_KEY} \
+		-decrypt \
+		-out "${outdir}/decrypted.bin" -in "${outdir}/encrypted.bin"
+	if [[ $? -ne 0 ]]; then
+		echo "Failed to decrypt file with RSA private key using default padding"
+		exit 1
+	fi
+
+	cmp "${outdir}/in.txt" "${outdir}/decrypted.bin"
+	if [[ $? -ne 0 ]]; then
+		echo "Decrypted data using default padding does not match input"
+		exit 1
+	fi
+
 else
 	echo "Skipping CKM_RSA_PKCS tests"
+fi
+echo
+
+#### Encrypt/decrypt CMS using RSA_PKCS1_PADDING (CKM_RSA_PKCS) ####
+
+if has_mechanism RSA-PKCS; then
+
+	# Encrypt CMS using PKCS#1 v1.5 padding
+	${OPENSSL} cms -encrypt -binary -aes256 \
+		-provider pkcs11prov -provider default \
+		-propquery "?provider=pkcs11prov" \
+		-recip ${CERTIFICATE} \
+		-keyopt rsa_padding_mode:pkcs1 \
+		-in "${outdir}/in.txt" \
+		-outform DER -out "${outdir}/encrypted.cms"
+	if [[ $? -ne 0 ]]; then
+		echo "Failed to encrypt CMS using PKCS#1 padding"
+		exit 1
+	fi
+	echo
+
+	# Decrypt CMS with an rsaEncryption recipient (OpenSC/libp11#693)
+	${OPENSSL} cms -decrypt -binary \
+		-provider pkcs11prov -provider default \
+		-propquery "?provider=pkcs11prov" \
+		-recip ${CERTIFICATE} \
+		-inkey ${PRIVATE_KEY} \
+		-inform DER -in "${outdir}/encrypted.cms" \
+		-out "${outdir}/decrypted.bin"
+	if [[ $? -ne 0 ]]; then
+		echo "Failed to decrypt CMS using PKCS#1 padding"
+		exit 1
+	fi
+
+	cmp "${outdir}/in.txt" "${outdir}/decrypted.bin"
+	if [[ $? -ne 0 ]]; then
+		echo "Decrypted CMS PKCS#1 data does not match input"
+		exit 1
+	fi
+
+else
+	echo "Skipping CMS CKM_RSA_PKCS tests"
+fi
+echo
+
+
+#### Encrypt/decrypt CMS using RSA_PKCS1_OAEP_PADDING (CKM_RSA_PKCS_OAEP) ####
+
+if has_mechanism RSA-PKCS-OAEP; then
+
+	# Encrypt CMS using OAEP with SHA1/MGF1-SHA1
+	${OPENSSL} cms -encrypt -binary -aes256 \
+		-provider pkcs11prov -provider default \
+		-propquery "?provider=pkcs11prov" \
+		-recip ${CERTIFICATE} \
+		-keyopt rsa_padding_mode:oaep \
+		-keyopt rsa_oaep_md:sha1 \
+		-keyopt rsa_mgf1_md:sha1 \
+		-in "${outdir}/in.txt" \
+		-outform DER -out "${outdir}/encrypted.cms"
+	if [[ $? -ne 0 ]]; then
+		echo "Failed to encrypt CMS using OAEP"
+		exit 1
+	fi
+	echo
+
+	# Decrypt CMS using OAEP
+	${OPENSSL} cms -decrypt -binary \
+		-provider pkcs11prov -provider default \
+		-propquery "?provider=pkcs11prov" \
+		-recip ${CERTIFICATE} \
+		-inkey ${PRIVATE_KEY} \
+		-inform DER -in "${outdir}/encrypted.cms" \
+		-out "${outdir}/decrypted.bin"
+	if [[ $? -ne 0 ]]; then
+		echo "Failed to decrypt CMS using OAEP"
+		exit 1
+	fi
+
+	cmp "${outdir}/in.txt" "${outdir}/decrypted.bin"
+	if [[ $? -ne 0 ]]; then
+		echo "Decrypted CMS OAEP data does not match input"
+		exit 1
+	fi
+
+else
+	echo "Skipping CMS CKM_RSA_PKCS_OAEP tests"
 fi
 echo
 
