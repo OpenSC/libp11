@@ -199,6 +199,21 @@ $ PKCS11_MODULE_PATH=/usr/lib/x86_64-linux-gnu/pkcs11/opensc-pkcs11.so PKCS11_PI
          -provider pkcs11prov -provider default
 ```
 
+## TLS client authentication with a PKCS#11 key
+
+Load `pkcs11prov` for the token key and keep the OpenSSL `default` provider
+available for TLS algorithms the token does not supply. Configure the client
+certificate and matching private key explicitly. Supply any intermediate
+certificates the peer needs to build the client chain to a trusted CA.
+
+When using libssl directly, enable `SSL_VERIFY_PEER`, configure the server CA
+trust store, and set the expected DNS name with `SSL_set1_host()`. Sending SNI
+with `SSL_set_tlsext_host_name()` does not enable hostname verification.
+
+Run `make check TESTS=provider-tls-client.softhsm` to exercise TLS 1.2 and 1.3
+client authentication with RSA and EC test keys. This verifies the provider
+with SoftHSM; signature mechanism support can differ on physical tokens.
+
 ## Provider controls
 
 The provider supports the following controls:
