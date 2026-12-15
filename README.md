@@ -220,11 +220,23 @@ OSSL_PROVIDER_add_conf_parameter(provider, "pkcs11_module",
 
 ## RSA asymmetric cipher padding
 
-Since libp11-0.4.19, the PKCS#11 provider uses RSA-OAEP padding by default for
-RSA encryption and decryption. OAEP is recommended by OpenSSL for new
-applications because PKCS#1 v1.5 padding has known security limitations.
+**The PKCS#11 provider uses PKCS#1 v1.5 padding by default** for RSA encryption
+and decryption, matching the OpenSSL default provider. This is a temporary
+workaround for OpenSSL CMS and PKCS#7 paths that rely on the provider's default
+for `rsaEncryption` recipients instead of selecting the required padding
+explicitly (see
+[OpenSSL PR #33842](https://github.com/openssl/openssl/pull/33842)).
 
-To decrypt data encrypted using PKCS#1 v1.5 padding, select it explicitly:
+RSA-OAEP is recommended for new applications. Explicitly select
+`rsa_padding_mode:oaep` and use matching OAEP/MGF1 digests at both ends.
+The supported OAEP parameters depend on the PKCS#11 module.
+Applications that relied on the previous OAEP default must now select
+OAEP explicitly.
+
+Existing PKCS#1 v1.5 ciphertexts cannot be decrypted using OAEP simply by
+changing the padding option; migration requires protocol changes or re-encryption.
+
+PKCS#1 v1.5 padding can also be selected explicitly:
 ```
 $ openssl pkeyutl -decrypt \
          -inkey "pkcs11:object=my-key;type=private" \
