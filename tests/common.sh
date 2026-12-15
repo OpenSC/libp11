@@ -64,11 +64,12 @@ TEMP_OPENSSL_CONF_SET=${OPENSSL_CONF+x}
 . ${srcdir}/openssl-settings.sh
 
 OPENSSL_VERSION=$(./openssl_version | cut -d ' ' -f 2)
+OPENSSL_EC=$(./openssl_version ec)
 OPENSSL_ECX=$(./openssl_version ecx)
 
 # Skip if SoftHSM requires ECDSA_SIG_get0 but current libcrypto doesn't provide it (no-ec build)
-if nm -D "${MODULE}" 2>/dev/null | grep -q ' U ECDSA_SIG_get0' && \
-	! "${OPENSSL}" list -public-key-algorithms 2>/dev/null | grep -qi '\bec\b'; then
+if [[ "${OPENSSL_EC}" == no ]] && \
+	nm -D "${MODULE}" 2>/dev/null | grep -q ' U ECDSA_SIG_get0'; then
 	echo "Skipping test: SoftHSM requires EC support, but OpenSSL was built without EC."
 	exit 77
 fi
@@ -130,10 +131,10 @@ ID=01020304
 init_db() {
 	if [[ "${SOFTHSM_TOOL}" == *softhsm2-util ]]; then
 		export SOFTHSM2_CONF="$outdir/softhsm-testpkcs11.config"
-		SLOT="--free"
+		SOFTHSM_INIT_ARGS=(--module "${MODULE}" --free)
 	else
 		export SOFTHSM_CONF="$outdir/softhsm-testpkcs11.config"
-		SLOT="--slot 0"
+		SOFTHSM_INIT_ARGS=(--slot 0)
 	fi
 
 	# Initialize SoftHSM configuration and database
@@ -160,7 +161,7 @@ init_card () {
 
 	echo "***************************************"
 	echo -n "* Initializing token ${token_label} ... "
-	${SOFTHSM_TOOL} --init-token ${SLOT} --label ${token_label} \
+	"${SOFTHSM_TOOL}" --init-token "${SOFTHSM_INIT_ARGS[@]}" --label ${token_label} \
 		--so-pin ${PUK} --pin ${PIN} >/dev/null
 	if [[ $? -eq 0 ]]; then
 		echo ok
@@ -175,7 +176,7 @@ remove_card () {
 	local token_label="$1"
 
 	echo "* Removing token ${token_label}"
-	${SOFTHSM_TOOL} --delete-token --token ${token_label}
+	"${SOFTHSM_TOOL}" --delete-token --token ${token_label}
 	if [[ $? -ne 0 ]]; then
 		exit 1
 	fi
@@ -187,7 +188,7 @@ generate_rsa_key_pair () {
 	local token_label="$2"
 
 	echo "* Generating an RSA key pair on the token ${token_label}"
-	pkcs11-tool --login --pin ${PIN} --module ${MODULE} --id ${ID} \
+	pkcs11-tool --login --pin ${PIN} --module "${MODULE}" --id ${ID} \
 		--keypairgen --key-type "rsa:2048" \
 		--label ${obj_label} --token-label ${token_label}
 	if [[ $? -ne 0 ]]; then
@@ -202,7 +203,7 @@ generate_ec_derive_key_pair () {
 	local obj_id="${3:-${ID}}"
 
 	echo "* Generating an EC derive key pair on the token ${token_label}"
-	pkcs11-tool --login --pin ${PIN} --module ${MODULE} --id ${obj_id} \
+	pkcs11-tool --login --pin ${PIN} --module "${MODULE}" --id ${obj_id} \
 		--keypairgen --key-type "EC:prime256v1" --usage-derive \
 		--label ${obj_label} --token-label ${token_label}
 	if [[ $? -ne 0 ]]; then
@@ -259,7 +260,7 @@ import_objects () {
 		if [[ -n "$param" ]]; then
 			echo -n "* Importing the ${key_type} ${param} object id=${obj_id}"
 			echo -n " into the token ${token_label} ... "
-			pkcs11-tool --login --pin ${PIN} --module ${MODULE} \
+			pkcs11-tool --login --pin ${PIN} --module "${MODULE}" \
 				--token-label "${token_label}" \
 				--write-object "${srcdir}/${key_type}-${param}.der" \
 				--type ${param} \

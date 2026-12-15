@@ -23,6 +23,15 @@ Optionally, execute built-in tests:
 
   make check
 
+To use a SoftHSM build other than the system installation (for example,
+one compatible with OpenSSL 1.0.2), pass the absolute paths to its PKCS#11
+module and matching utility:
+
+```sh
+SOFTHSM_MODULE=/path/to/libsofthsm2.so \
+SOFTHSM_TOOL=/path/to/softhsm2-util make check
+```
+
 Install libp11:
 
   sudo make install

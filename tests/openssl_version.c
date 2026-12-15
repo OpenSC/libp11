@@ -37,6 +37,15 @@
 
 int main(int argc, char **argv)
 {
+	/* "ec" reports whether OpenSSL was built with EC support */
+	if (argc > 1 && !strcmp(argv[1], "ec")) {
+#ifdef OPENSSL_NO_EC
+		puts("no");
+#else
+		puts("yes");
+#endif
+		return 0;
+	}
 	/* "ecx" reports whether Ed25519 and Ed448 are available */
 	if (argc > 1 && !strcmp(argv[1], "ecx")) {
 #ifdef OPENSSL_NO_ECX
