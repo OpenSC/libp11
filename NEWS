@@ -2,7 +2,10 @@ NEWS for Libp11 -- History of user visible changes
 
 New in 0.4.22; unreleased
 * Change the default RSA asymmetric cipher padding to PKCS#1 v1.5
-  for compatibility with OpenSSL CMS and PKCS#7 operations (Małgorzata Olszówka)
+  for compatibility with OpenSSL CMS and PKCS#7 operations.
+  Applications relying on the previous OAEP default must explicitly
+  select OAEP for both encryption and decryption before upgrading
+  (Małgorzata Olszówka)
 
 New in 0.4.21; 2026-09-07; Michał Trojnara
 * Added PKCS#11 provider support for `openssl genpkey` (Małgorzata Olszówka)

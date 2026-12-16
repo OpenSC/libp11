@@ -227,14 +227,20 @@ for `rsaEncryption` recipients instead of selecting the required padding
 explicitly (see
 [OpenSSL PR #33842](https://github.com/openssl/openssl/pull/33842)).
 
-RSA-OAEP is recommended for new applications. Explicitly select
-`rsa_padding_mode:oaep` and use matching OAEP/MGF1 digests at both ends.
-The supported OAEP parameters depend on the PKCS#11 module.
-Applications that relied on the previous OAEP default must now select
-OAEP explicitly.
+The OpenSSL default provider implements implicit rejection for PKCS#1 v1.5
+decryption since OpenSSL 3.2. The PKCS#11 provider does not guarantee the same
+behavior, as padding validation is delegated to the PKCS#11 module (see
+[EVP_PKEY_decrypt(3)](https://docs.openssl.org/master/man3/EVP_PKEY_decrypt/#warnings)).
+
+RSA-OAEP is recommended for new applications. Applications relying on
+the previous OAEP default must explicitly select OAEP before upgrading.
+Use `rsa_padding_mode:oaep` (or its EVP API equivalent) for both encryption
+and decryption with matching OAEP/MGF1 digests. The supported OAEP parameters
+depend on the PKCS#11 module.
 
 Existing PKCS#1 v1.5 ciphertexts cannot be decrypted using OAEP simply by
-changing the padding option; migration requires protocol changes or re-encryption.
+changing the padding option. Migration to OAEP requires re-encryption of
+existing data and may require protocol changes.
 
 PKCS#1 v1.5 padding can also be selected explicitly:
 ```
@@ -250,8 +256,8 @@ RSA-OAEP with SHA-256 can be selected explicitly with:
          -pkeyopt rsa_mgf1_md:sha256
 ```
 
-See the [OpenSSL RSA documentation](https://docs.openssl.org/master/man3/RSA_public_encrypt/#description)
-for details and security considerations.
+See [RSA_public_encrypt(3)](https://docs.openssl.org/master/man3/RSA_public_encrypt/#description)
+for further details and security considerations.
 
 # PKCS#11 engine configuration
 
