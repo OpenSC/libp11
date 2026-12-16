@@ -55,7 +55,8 @@ static void tls_info(const SSL *ssl, int where, int ret)
 /* Load a certificate or private key from the PKCS#11 STORE. */
 static void *store_object(OSSL_LIB_CTX *libctx, const char *uri, int type)
 {
-    OSSL_STORE_CTX *store = OSSL_STORE_open_ex(uri, libctx, NULL,
+    /* Work around missing STORE KEYMGMT fallback (OpenSSL PR #17554) */
+    OSSL_STORE_CTX *store = OSSL_STORE_open_ex(uri, libctx, "?provider=pkcs11prov",
         NULL, NULL, NULL, NULL, NULL);
     void *object = NULL;
 
