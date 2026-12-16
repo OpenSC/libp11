@@ -113,10 +113,13 @@ static X509 *new_server_certificate(OSSL_LIB_CTX *libctx, EVP_PKEY **key)
     REQUIRE(X509_gmtime_adj(X509_getm_notBefore(cert), -60) != NULL);
     REQUIRE(X509_gmtime_adj(X509_getm_notAfter(cert), 3600) != NULL);
     REQUIRE(X509_set_pubkey(cert, *key));
-    name = X509_get_subject_name(cert);
+    name = X509_NAME_new();
+    REQUIRE(name != NULL);
     REQUIRE(X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
         (const unsigned char *)"PKCS11 regression server", -1, -1, 0));
+    REQUIRE(X509_set_subject_name(cert, name));
     REQUIRE(X509_set_issuer_name(cert, name));
+    X509_NAME_free(name);
     san = X509V3_EXT_conf_nid(NULL, NULL, NID_subject_alt_name,
         "DNS:" SERVER_NAME);
     REQUIRE(san != NULL);
@@ -173,8 +176,13 @@ static void handshake(SSL_CTX *client_ctx, SSL_CTX *server_ctx,
     if (scenario == AUTH_NO_CLIENT_CERT)
         SSL_certs_clear(client);
     SSL_set_hostflags(client, X509_CHECK_FLAG_NEVER_CHECK_SUBJECT);
+#if OPENSSL_VERSION_MAJOR >= 4
+    REQUIRE(SSL_set1_dnsname(client, scenario == AUTH_WRONG_HOST ?
+        "other.example.test" : SERVER_NAME));
+#else
     REQUIRE(SSL_set1_host(client, scenario == AUTH_WRONG_HOST ?
         "other.example.test" : SERVER_NAME));
+#endif
     SSL_set_verify(server, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
         scenario == AUTH_REJECT_CLIENT ? reject_client : NULL);
     if (scenario == AUTH_UNTRUSTED_CLIENT) {

@@ -207,8 +207,9 @@ certificate and matching private key explicitly. Supply any intermediate
 certificates the peer needs to build the client chain to a trusted CA.
 
 When using libssl directly, enable `SSL_VERIFY_PEER`, configure the server CA
-trust store, and set the expected DNS name with `SSL_set1_host()`. Sending SNI
-with `SSL_set_tlsext_host_name()` does not enable hostname verification.
+trust store, and set the expected DNS name with `SSL_set1_dnsname()` on
+OpenSSL 4 or `SSL_set1_host()` on OpenSSL 3.x. Sending SNI with
+`SSL_set_tlsext_host_name()` does not enable hostname verification.
 
 Run `make check TESTS=provider-tls-client.softhsm` to exercise TLS 1.2 and 1.3
 client authentication with RSA and EC test keys. This verifies the provider
