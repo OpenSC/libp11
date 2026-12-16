@@ -126,6 +126,13 @@ ec_derive_prov_SOURCES = ec-derive-prov.c helpers_prov.c
 session_pool_test_SOURCES = session-pool-test.c session-pool-under-test.c
 session_pool_test_LDADD = $(OPENSSL_LIBS)
 
+if BUILD_TLS_CLIENT_TEST
+check_PROGRAMS += tls_client
+dist_check_SCRIPTS += provider-tls-client.softhsm
+tls_client_CFLAGS = $(AM_CFLAGS) $(TEST_SSL_CFLAGS)
+tls_client_LDADD = $(TEST_SSL_LIBS) $(OPENSSL_LIBS)
+endif
+
 TESTS = $(dist_check_SCRIPTS)
 
 AM_TESTS_ENVIRONMENT = LIBP11_SOFTHSM_PATHS=./softhsm-paths; export LIBP11_SOFTHSM_PATHS;
