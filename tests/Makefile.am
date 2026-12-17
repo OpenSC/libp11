@@ -42,7 +42,8 @@ check_PROGRAMS = \
 	mldsa87-keygen-prov \
 	mlkem768-keygen-prov \
 	session-pool-test \
-	session-pool-stress
+	session-pool-stress \
+	remove-object
 dist_check_SCRIPTS = \
 	rsa-testpkcs11.softhsm \
 	rsa-testfork.softhsm \
@@ -66,6 +67,7 @@ dist_check_SCRIPTS = \
 	ec-derive.softhsm \
 	session-pool-test.sh \
 	session-pool-stress.softhsm \
+	remove-object.softhsm \
 	ed25519-keygen.softhsm \
 	ed448-keygen.softhsm \
 	fork-change-slot.softhsm \

@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# Copyright (C) 2026 OpenSC Project
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+outdir="output.$$"
+. "${srcdir}/common.sh"
+trap 'cleanup; rm -rf "${outdir}"' EXIT
+
+# Two private keys and two certificates: IDs 01020304 (removed by
+# the test) and 01020314 (must remain enumerated).
+init_token "rsa" "1" "libp11" "${ID}" "server-key" "privkey" "pubkey" "cert" || exit $?
+import_objects "rsa" "libp11-0" "01020314" "server-key-1" "privkey" "pubkey" "cert" || exit 77
+. "${srcdir}/openssl-settings.sh"
+
+${WRAPPER} ./remove-object "${MODULE}" "${PIN}"

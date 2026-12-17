@@ -1552,6 +1552,68 @@ int pkcs11_enumerate_keys(PKCS11_SLOT_private *slot, unsigned int type, const PK
 	return 0;
 }
 
+/* Drop the cache's reference to a key object, breaking the
+ * EVP_PKEY reference cycle. */
+static void pkcs11_evict_cached_key(PKCS11_OBJECT_private *obj)
+{
+	EVP_PKEY *pkey;
+
+	if (!obj)
+		return;
+	pkcs11_key_cache_lock();
+	obj->in_key_cache = 0;
+	pkey = obj->evp_key;
+	obj->evp_key = NULL;
+	pkcs11_key_cache_unlock();
+
+	/* Free outside the lock: OpenSSL cleanup may unref obj. */
+	EVP_PKEY_free(pkey);
+	pkcs11_object_free(obj);
+}
+
+/*
+ * Drop a destroyed object from the slot cache, so that later
+ * enumeration does not return it again. Matching is by handle:
+ * the cached wrapper is not necessarily the one the caller passed.
+ */
+static void pkcs11_evict_removed_object(PKCS11_SLOT_private *slot,
+		CK_OBJECT_CLASS object_class, CK_OBJECT_HANDLE object)
+{
+	int i;
+
+	if (object_class == CKO_CERTIFICATE) {
+		for (i = 0; i < slot->ncerts; i++) {
+			PKCS11_OBJECT_private *obj = slot->certs[i]._private;
+
+			if (!obj || obj->object != object)
+				continue;
+			memmove(&slot->certs[i], &slot->certs[i + 1],
+				(slot->ncerts - i - 1) * sizeof(PKCS11_CERT));
+			slot->ncerts--;
+			pkcs11_object_free(obj);
+			i--;
+		}
+		return;
+	}
+	if (object_class == CKO_PRIVATE_KEY ||
+			object_class == CKO_PUBLIC_KEY) {
+		PKCS11_keys *keys = (object_class == CKO_PRIVATE_KEY) ?
+			&slot->prv : &slot->pub;
+
+		for (i = 0; i < keys->num; i++) {
+			PKCS11_OBJECT_private *obj = keys->keys[i]._private;
+
+			if (!obj || obj->object != object)
+				continue;
+			memmove(&keys->keys[i], &keys->keys[i + 1],
+				(keys->num - i - 1) * sizeof(PKCS11_KEY));
+			keys->num--;
+			pkcs11_evict_cached_key(obj);
+			i--;
+		}
+	}
+}
+
 /**
  * Remove an object from the associated token
  */
@@ -1559,16 +1621,30 @@ int pkcs11_remove_object(PKCS11_OBJECT_private *obj)
 {
 	PKCS11_SLOT_private *slot = obj->slot;
 	PKCS11_CTX_private *ctx = slot->ctx;
+	CK_OBJECT_CLASS object_class = obj->object_class;
+	CK_OBJECT_HANDLE object = obj->object;
 	CK_SESSION_HANDLE session;
 	int rv;
 
-	if (pkcs11_session_pool_acquire(slot, 1, &session))
+	/* Session acquisition and cache eviction can both drop the
+	 * cache's reference; keep obj alive until we are done. */
+	pkcs11_object_ref(obj);
+	if (pkcs11_session_pool_acquire(slot, 1, &session)) {
+		pkcs11_object_free(obj);
 		return -1;
+	}
 
-	rv = CRYPTOKI_call(ctx, C_DestroyObject(session, obj->object));
+	rv = CRYPTOKI_call(ctx, C_DestroyObject(session, object));
 	pkcs11_session_pool_release(slot, session);
-	CRYPTOKI_checkerr(CKR_F_PKCS11_REMOVE_KEY, rv);
+	if (rv != CKR_OK) {
+		pkcs11_object_free(obj);
+		CRYPTOKI_checkerr(CKR_F_PKCS11_REMOVE_KEY, rv);
+	}
 
+	/* Only evict after a successful destroy: on failure the
+	 * object may still exist on the token. */
+	pkcs11_evict_removed_object(slot, object_class, object);
+	pkcs11_object_free(obj);
 	return 0;
 }
 
@@ -1965,22 +2041,8 @@ void pkcs11_destroy_keys(PKCS11_SLOT_private *slot, unsigned int type)
 {
 	PKCS11_keys *keys = (type == CKO_PRIVATE_KEY) ? &slot->prv : &slot->pub;
 
-	while (keys->num > 0) {
-		PKCS11_OBJECT_private *obj = keys->keys[--keys->num]._private;
-		EVP_PKEY *pkey;
-
-		if (!obj)
-			continue;
-		pkcs11_key_cache_lock();
-		obj->in_key_cache = 0;
-		pkey = obj->evp_key;
-		obj->evp_key = NULL;
-		pkcs11_key_cache_unlock();
-
-		/* Free outside the lock: OpenSSL cleanup may unref obj. */
-		EVP_PKEY_free(pkey);
-		pkcs11_object_free(obj);
-	}
+	while (keys->num > 0)
+		pkcs11_evict_cached_key(keys->keys[--keys->num]._private);
 	if (keys->keys)
 		OPENSSL_free(keys->keys);
 	keys->keys = NULL;
