@@ -129,6 +129,11 @@ struct pkcs11_object_private {
 	/* Both fields are protected by the key cache lock. */
 	EVP_PKEY *evp_key;
 	int in_key_cache;
+	/* Token object destroyed through libp11.  The slot cache entry
+	 * stays as a tombstone until the next enumeration compacts it,
+	 * so pointers returned by an earlier enumeration keep referring
+	 * to the same object. */
+	int removed;
 	X509 *x509;
 	unsigned int forkid;
 	int refcnt;

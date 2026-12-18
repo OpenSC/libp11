@@ -78,6 +78,7 @@ static int pkcs11_store_key(PKCS11_SLOT_private *, EVP_PKEY *, CK_OBJECT_CLASS,
 	char *, unsigned char *, size_t, PKCS11_KEY **);
 static void pkcs11_common_pubkey_attr(PKCS11_TEMPLATE *, const char *,
 	const unsigned char *, size_t);
+static void pkcs11_compact_keys(PKCS11_SLOT_private *, unsigned int);
 static void pkcs11_common_privkey_attr(PKCS11_TEMPLATE *, const char *,
 	const unsigned char *, size_t, const PKCS11_params *);
 
@@ -1431,6 +1432,12 @@ EVP_PKEY *pkcs11_get_key(PKCS11_OBJECT_private *key0, CK_OBJECT_CLASS object_cla
 	PKCS11_OBJECT_private *key = pkcs11_object_ref(key0);
 	EVP_PKEY *ret = NULL;
 
+	/* The token object is gone; its handle may have been reused. */
+	if (key->removed) {
+		pkcs11_object_free(key);
+		return NULL;
+	}
+
 	/* Key construction can invalidate the slot cache when opening a session. */
 	if (key->object_class != object_class) {
 		key = pkcs11_object_from_object(key0, CK_INVALID_HANDLE, object_class);
@@ -1537,6 +1544,15 @@ int pkcs11_enumerate_keys(PKCS11_SLOT_private *slot, unsigned int type, const PK
 		return -1;
 	}
 
+	/* Compact tombstones left by removed objects.  This is the
+	 * point where pointers returned by an earlier enumeration of
+	 * this class may stop referring to the same object; removal
+	 * itself never moves the remaining entries.  Compacting while
+	 * a session is checked out also keeps the session pool from
+	 * wiping the cache arrays concurrently (see
+	 * pkcs11_remove_object()). */
+	pkcs11_compact_keys(slot, type);
+
 	rv = pkcs11_find_keys(slot, session, type, &tmpl);
 
 	pkcs11_zap_attrs(&tmpl);
@@ -1552,6 +1568,102 @@ int pkcs11_enumerate_keys(PKCS11_SLOT_private *slot, unsigned int type, const PK
 	return 0;
 }
 
+/* Break the EVP_PKEY reference cycle of a cached key object.
+ * The caller keeps the cache's reference to obj itself. */
+static void pkcs11_uncache_key(PKCS11_OBJECT_private *obj)
+{
+	EVP_PKEY *pkey;
+
+	pkcs11_key_cache_lock();
+	obj->in_key_cache = 0;
+	pkey = obj->evp_key;
+	obj->evp_key = NULL;
+	pkcs11_key_cache_unlock();
+
+	/* Free outside the lock: OpenSSL cleanup may unref obj. */
+	EVP_PKEY_free(pkey);
+}
+
+/* Drop the cache's reference to a key object, breaking the
+ * EVP_PKEY reference cycle. */
+static void pkcs11_evict_cached_key(PKCS11_OBJECT_private *obj)
+{
+	if (!obj)
+		return;
+	pkcs11_uncache_key(obj);
+	pkcs11_object_free(obj);
+}
+
+/*
+ * Mark a destroyed object in the slot cache, so that later
+ * enumeration does not return it again.  Matching is by handle:
+ * the cached wrapper is not necessarily the one the caller passed.
+ *
+ * The entry is left in place as a tombstone and only compacted
+ * away by the next enumeration of the same class.  Compacting
+ * here would move the remaining entries, so a PKCS11_KEY or
+ * PKCS11_CERT pointer returned by an earlier enumeration would
+ * silently start referring to a different object.  The cache
+ * keeps its reference to the object until compaction, so the
+ * label and ID reachable through such a pointer stay valid.
+ * For keys the cached EVP_PKEY is released right away, breaking
+ * the reference cycle while the object is still referenced.
+ */
+static void pkcs11_mark_removed_object(PKCS11_SLOT_private *slot,
+		CK_OBJECT_CLASS object_class, CK_OBJECT_HANDLE object)
+{
+	int i;
+
+	if (object_class == CKO_CERTIFICATE) {
+		for (i = 0; i < slot->ncerts; i++) {
+			PKCS11_OBJECT_private *obj = slot->certs[i]._private;
+
+			if (obj && obj->object == object)
+				obj->removed = 1;
+		}
+		return;
+	}
+	if (object_class == CKO_PRIVATE_KEY ||
+			object_class == CKO_PUBLIC_KEY) {
+		PKCS11_keys *keys = (object_class == CKO_PRIVATE_KEY) ?
+			&slot->prv : &slot->pub;
+
+		for (i = 0; i < keys->num; i++) {
+			PKCS11_OBJECT_private *obj = keys->keys[i]._private;
+
+			if (!obj || obj->object != object || obj->removed)
+				continue;
+			obj->removed = 1;
+			pkcs11_uncache_key(obj);
+		}
+	}
+}
+
+/*
+ * Drop tombstone entries left by pkcs11_mark_removed_object().
+ * Called at the start of enumeration, while a session is checked
+ * out; this is where pointers from an earlier enumeration of the
+ * same class may stop referring to the same object.
+ */
+static void pkcs11_compact_keys(PKCS11_SLOT_private *slot, unsigned int type)
+{
+	PKCS11_keys *keys = (type == CKO_PRIVATE_KEY) ? &slot->prv : &slot->pub;
+	int i, kept = 0;
+
+	for (i = 0; i < keys->num; i++) {
+		PKCS11_OBJECT_private *obj = keys->keys[i]._private;
+
+		if (obj && obj->removed) {
+			pkcs11_evict_cached_key(obj);
+			continue;
+		}
+		if (kept != i)
+			keys->keys[kept] = keys->keys[i];
+		kept++;
+	}
+	keys->num = kept;
+}
+
 /**
  * Remove an object from the associated token
  */
@@ -1559,16 +1671,46 @@ int pkcs11_remove_object(PKCS11_OBJECT_private *obj)
 {
 	PKCS11_SLOT_private *slot = obj->slot;
 	PKCS11_CTX_private *ctx = slot->ctx;
+	CK_OBJECT_CLASS object_class = obj->object_class;
+	CK_OBJECT_HANDLE object = obj->object;
 	CK_SESSION_HANDLE session;
 	int rv;
 
-	if (pkcs11_session_pool_acquire(slot, 1, &session))
+	/* Already destroyed through libp11: fail without touching the
+	 * token, as the handle may have been reused by a new object. */
+	if (obj->removed)
 		return -1;
 
-	rv = CRYPTOKI_call(ctx, C_DestroyObject(session, obj->object));
-	pkcs11_session_pool_release(slot, session);
-	CRYPTOKI_checkerr(CKR_F_PKCS11_REMOVE_KEY, rv);
+	/* Session acquisition can drop the cache's reference; keep
+	 * obj alive until we are done.  Holding a reference also
+	 * keeps the slot itself alive while marking the cache. */
+	pkcs11_object_ref(obj);
+	if (pkcs11_session_pool_acquire(slot, 1, &session)) {
+		pkcs11_object_free(obj);
+		return -1;
+	}
 
+	rv = CRYPTOKI_call(ctx, C_DestroyObject(session, object));
+	if (rv == CKR_OK) {
+		/* Mark the cache entry before releasing the session.
+		 * While a session is checked out, the session pool
+		 * cannot discard its last valid session and wipe the
+		 * cache arrays (num_sessions cannot reach zero), and
+		 * a mode transition waits for sessions_in_use to drain,
+		 * so marking is synchronized with session-pool cache
+		 * invalidation.  The object reference alone would not
+		 * protect the arrays.  Only mark after a successful
+		 * destroy: on failure the object may still exist on
+		 * the token and must stay enumerated. */
+		pkcs11_mark_removed_object(slot, object_class, object);
+		/* The caller's wrapper is not necessarily the cached
+		 * one matched by handle above. */
+		obj->removed = 1;
+	}
+	pkcs11_session_pool_release(slot, session);
+	pkcs11_object_free(obj);
+	if (rv != CKR_OK)
+		CRYPTOKI_checkerr(CKR_F_PKCS11_REMOVE_KEY, rv);
 	return 0;
 }
 
@@ -1651,7 +1793,10 @@ static int pkcs11_init_key(PKCS11_SLOT_private *slot, CK_SESSION_HANDLE session,
 	/* TODO: Rewrite the O(n) algorithm as O(log n),
 	 * or it may be too slow with a large number of keys */
 	for (i = 0; i < keys->num; ++i) {
-		if (keys->keys[i]._private->object == object) {
+		/* Skip tombstones: a destroyed object's handle may
+		 * have been reused by the object being added. */
+		if (!keys->keys[i]._private->removed &&
+				keys->keys[i]._private->object == object) {
 			if (ret)
 				*ret = &keys->keys[i];
 			return 0;
@@ -1965,22 +2110,8 @@ void pkcs11_destroy_keys(PKCS11_SLOT_private *slot, unsigned int type)
 {
 	PKCS11_keys *keys = (type == CKO_PRIVATE_KEY) ? &slot->prv : &slot->pub;
 
-	while (keys->num > 0) {
-		PKCS11_OBJECT_private *obj = keys->keys[--keys->num]._private;
-		EVP_PKEY *pkey;
-
-		if (!obj)
-			continue;
-		pkcs11_key_cache_lock();
-		obj->in_key_cache = 0;
-		pkey = obj->evp_key;
-		obj->evp_key = NULL;
-		pkcs11_key_cache_unlock();
-
-		/* Free outside the lock: OpenSSL cleanup may unref obj. */
-		EVP_PKEY_free(pkey);
-		pkcs11_object_free(obj);
-	}
+	while (keys->num > 0)
+		pkcs11_evict_cached_key(keys->keys[--keys->num]._private);
 	if (keys->keys)
 		OPENSSL_free(keys->keys);
 	keys->keys = NULL;

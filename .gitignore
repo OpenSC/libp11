@@ -107,6 +107,7 @@ tests/check-all-prov
 tests/security-category-prov
 tests/session-pool-stress
 tests/session-pool-test
+tests/remove-object
 
 tests/*.log
 tests/*.trs
