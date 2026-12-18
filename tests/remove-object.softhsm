@@ -19,10 +19,12 @@ outdir="output.$$"
 . "${srcdir}/common.sh"
 trap 'cleanup; rm -rf "${outdir}"' EXIT
 
-# Two private keys and two certificates: IDs 01020304 (removed by
-# the test) and 01020314 (must remain enumerated).
+# Three private keys, public keys and certificates: IDs 01020304
+# and 01020314 (removed by the test) and 01020324 (must remain
+# enumerated and usable).
 init_token "rsa" "1" "libp11" "${ID}" "server-key" "privkey" "pubkey" "cert" || exit $?
 import_objects "rsa" "libp11-0" "01020314" "server-key-1" "privkey" "pubkey" "cert" || exit 77
+import_objects "rsa" "libp11-0" "01020324" "server-key-2" "privkey" "pubkey" "cert" || exit 77
 . "${srcdir}/openssl-settings.sh"
 
 ${WRAPPER} ./remove-object "${MODULE}" "${PIN}"

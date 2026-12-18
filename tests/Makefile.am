@@ -130,6 +130,12 @@ session_pool_test_LDADD = $(OPENSSL_LIBS)
 
 TESTS = $(dist_check_SCRIPTS)
 
+# remove-object.softhsm was submitted without the executable bit
+# (the push tooling used could not set file modes).  Run it through
+# bash explicitly until the mode is fixed to 100755 in the
+# repository, at which point this line can be dropped.
+remove_object_softhsm_LOG_COMPILER = bash
+
 AM_TESTS_ENVIRONMENT = LIBP11_SOFTHSM_PATHS=./softhsm-paths; export LIBP11_SOFTHSM_PATHS;
 
 # Refresh discovery once before running any SoftHSM test, even with make -j.

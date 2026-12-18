@@ -360,7 +360,18 @@ extern int PKCS11_login(PKCS11_SLOT *slot, int so, const char *pin);
  */
 extern int PKCS11_logout(PKCS11_SLOT *slot);
 
-/* Get a list of private keys associated with this token */
+/*
+ * Get a list of private keys associated with this token.
+ *
+ * The returned array is owned by the slot cache.  Pointers into it
+ * keep referring to the same key across PKCS11_remove_key() calls:
+ * removing a key never moves the remaining entries.  The pointers
+ * are invalidated by the next enumeration of the same class of
+ * objects, by storing or generating another object of that class,
+ * by PKCS11_logout(), and by releasing the slot.  A removed key
+ * itself must not be used after removal, other than reading its
+ * label and ID until the next enumeration.
+ */
 extern int PKCS11_enumerate_keys(PKCS11_TOKEN *,
 	PKCS11_KEY **, unsigned int *);
 
@@ -406,7 +417,16 @@ extern PKCS11_CERT *PKCS11_find_certificate(PKCS11_KEY *);
 /* Find the corresponding key (if any) */
 extern PKCS11_KEY *PKCS11_find_key(PKCS11_CERT *);
 
-/* Get a list of all certificates associated with this token */
+/*
+ * Get a list of all certificates associated with this token.
+ *
+ * The returned array is owned by the slot cache, with the same
+ * pointer validity rules as PKCS11_enumerate_keys(): removing a
+ * certificate never moves the remaining entries, and the pointers
+ * are invalidated by the next certificate enumeration, by storing
+ * another certificate, by PKCS11_logout(), and by releasing the
+ * slot.
+ */
 extern int PKCS11_enumerate_certs(PKCS11_TOKEN *, PKCS11_CERT **, unsigned int *);
 
 /* Get a list of all certificates associated with this token and matching cert template */

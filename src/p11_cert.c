@@ -26,6 +26,7 @@
 #include "libp11-int.h"
 #include <string.h>
 
+static void pkcs11_compact_certs(PKCS11_SLOT_private *);
 static int pkcs11_find_certs(PKCS11_SLOT_private *, PKCS11_TEMPLATE *, CK_SESSION_HANDLE);
 static int pkcs11_next_cert(PKCS11_CTX_private *, PKCS11_SLOT_private *, CK_SESSION_HANDLE);
 static int pkcs11_init_cert(PKCS11_SLOT_private *token, CK_SESSION_HANDLE session,
@@ -52,6 +53,14 @@ int pkcs11_enumerate_certs(PKCS11_SLOT_private *slot, const PKCS11_CERT *cert_te
 
 	if (pkcs11_session_pool_acquire(slot, 0, &session))
 		return -1;
+
+	/* Compact tombstones left by removed certificates, as in
+	 * pkcs11_enumerate_keys(): removal never moves the remaining
+	 * entries, so pointers from an earlier enumeration keep
+	 * referring to the same object until this point.  Compacting
+	 * while a session is checked out also keeps the session pool
+	 * from wiping the cache arrays concurrently. */
+	pkcs11_compact_certs(slot);
 
 	rv = pkcs11_find_certs(slot, &tmpl, session);
 	pkcs11_session_pool_release(slot, session);
@@ -141,7 +150,10 @@ static int pkcs11_init_cert(PKCS11_SLOT_private *slot, CK_SESSION_HANDLE session
 	/* TODO: Rewrite the O(n) algorithm as O(log n),
 	 * or it may be too slow with a large number of certificates */
 	for (i = 0; i < slot->ncerts; ++i) {
-		if (slot->certs[i]._private->object == object) {
+		/* Skip tombstones: a destroyed object's handle may
+		 * have been reused by the object being added. */
+		if (!slot->certs[i]._private->removed &&
+				slot->certs[i]._private->object == object) {
 			if (ret)
 				*ret = &slot->certs[i];
 			return 0;
@@ -172,6 +184,30 @@ static int pkcs11_init_cert(PKCS11_SLOT_private *slot, CK_SESSION_HANDLE session
 	if (ret)
 		*ret = cert;
 	return 0;
+}
+
+/*
+ * Drop tombstone entries left by removed certificates.
+ * Called at the start of enumeration, while a session is checked
+ * out; this is where pointers from an earlier enumeration may
+ * stop referring to the same object.
+ */
+static void pkcs11_compact_certs(PKCS11_SLOT_private *slot)
+{
+	int i, kept = 0;
+
+	for (i = 0; i < slot->ncerts; i++) {
+		PKCS11_OBJECT_private *obj = slot->certs[i]._private;
+
+		if (obj && obj->removed) {
+			pkcs11_object_free(obj);
+			continue;
+		}
+		if (kept != i)
+			slot->certs[kept] = slot->certs[i];
+		kept++;
+	}
+	slot->ncerts = kept;
 }
 
 /*
