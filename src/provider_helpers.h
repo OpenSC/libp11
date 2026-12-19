@@ -34,6 +34,11 @@
 #include <openssl/core_object.h>
 #include <openssl/param_build.h>
 
+/* OpenSSL 3.0 and 3.1 can use the parameter by name. */
+#ifndef OSSL_ASYM_CIPHER_PARAM_IMPLICIT_REJECTION
+#define OSSL_ASYM_CIPHER_PARAM_IMPLICIT_REJECTION "implicit-rejection"
+#endif
+
 /* OPENSSL_strcasecmp() is available since OpenSSL 3.0.3.
  * Provide fallback for older versions. */
 #if OPENSSL_VERSION_NUMBER < 0x30000030L
@@ -153,7 +158,7 @@ P11_ASYM_CIPHER_CTX *p11_asym_cipher_ctx_new(PROVIDER_CTX *ctx);
 void p11_asym_cipher_ctx_free(P11_ASYM_CIPHER_CTX *ctx);
 P11_ASYM_CIPHER_CTX *p11_asym_cipher_dupctx(P11_ASYM_CIPHER_CTX *ctx);
 int p11_asym_cipher_ctx_init(P11_ASYM_CIPHER_CTX *asym_ctx,
-	P11_KEYDATA *keydata, const OSSL_PARAM params[]);
+	P11_KEYDATA *keydata, int decrypt, const OSSL_PARAM params[]);
 int p11_asym_cipher_ctx_set_params(P11_ASYM_CIPHER_CTX *asym_ctx,
 	const OSSL_PARAM params[]);
 int p11_asym_cipher_ctx_get_params(P11_ASYM_CIPHER_CTX *asym_ctx,

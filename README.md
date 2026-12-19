@@ -219,6 +219,8 @@ with SoftHSM; signature mechanism support can differ on physical tokens.
 
 The provider supports the following controls:
 * **pkcs11_module**: Specifies the path to the PKCS#11 module shared library
+* **rsa_pkcs1_implicit_rejection**: Declares [native implicit rejection](#native-implicit-rejection)
+  for the configured module
 * **pin**: Specifies the PIN
 * **debug_level**: Sets the debug level: 0=emerg, 1=alert, 2=crit, 3=err,
   4=warning, 5=notice (default), 6=info, 7=debug
@@ -278,6 +280,36 @@ RSA-OAEP with SHA-256 can be selected explicitly with:
 
 See [RSA_public_encrypt(3)](https://docs.openssl.org/master/man3/RSA_public_encrypt/#description)
 for further details and security considerations.
+
+### Native implicit rejection
+
+When a token implements implicit rejection, its `CKM_RSA_PKCS` decryption
+returns a deterministic synthetic plaintext instead of a padding error.
+PKCS#11 has no standard capability flag for this behavior. By default,
+`pkcs11prov` reports **no guarantee**, even if the token implements it.
+
+Only after verifying this behavior for **every** token and firmware version
+served by the module, set both options in the provider section of `openssl.cnf`:
+
+```ini
+pkcs11_module = /absolute/path/to/verified-module.so
+rsa_pkcs1_implicit_rejection = native
+```
+
+This is an operator declaration, not a way to enable protection on a token
+that lacks it. Do not use it with a proxy serving unverified tokens. The
+module path must be absolute. A different `PKCS11_MODULE_PATH` override is
+rejected. Recheck the declaration after module or firmware updates.
+
+For RSA PKCS#1 v1.5 decryption, applications can require this declaration by
+setting the unsigned OpenSSL context parameter `implicit-rejection` to 1.
+Check the setter's return value and read the parameter back: providers that
+do not recognize a parameter may silently ignore it. A request to disable
+declared native rejection fails because the module controls unpadding.
+The provider reports 0 for encryption and other padding modes.
+
+The provider does not probe application keys, mask hardware errors or retry
+a failed operation with raw RSA. This setting does not affect the ENGINE.
 
 # PKCS#11 engine configuration
 

@@ -22,6 +22,7 @@ check_PROGRAMS = \
 	rsa-pss-sign-prov \
 	rsa-oaep \
 	rsa-oaep-prov \
+	rsa-implicit-rejection \
 	rsa-software-key \
 	check-privkey \
 	check-privkey-prov \
@@ -76,6 +77,7 @@ dist_check_SCRIPTS = \
 	provider-rsa-evp-sign.softhsm \
 	provider-rsa-pss-sign.softhsm \
 	provider-rsa-oaep.softhsm \
+	provider-rsa-implicit-rejection.softhsm \
 	provider-rsa-check-privkey.softhsm \
 	provider-rsa-check-all.softhsm \
 	provider-ec-evp-sign.softhsm \
@@ -120,6 +122,7 @@ dup_key_prov_SOURCES = dup-key-prov.c helpers_prov.c
 check_privkey_prov_SOURCES = check-privkey-prov.c helpers_prov.c
 rsa_pss_sign_prov_SOURCES = rsa-pss-sign-prov.c helpers_prov.c
 rsa_oaep_prov_SOURCES = rsa-oaep-prov.c helpers_prov.c
+rsa_implicit_rejection_SOURCES = rsa-implicit-rejection.c helpers_prov.c
 check_all_prov_SOURCES = check-all-prov.c helpers_prov.c
 security_category_prov_SOURCES = security-category-prov.c helpers_prov.c
 ec_derive_prov_SOURCES = ec-derive-prov.c helpers_prov.c

@@ -129,6 +129,7 @@ struct provider_ctx {
 	char *pin;
 	int debug_level;
 	int force_login;
+	int native_implicit_rejection;
 	char *p_debug_level;
 	char *p_force_login;
 
@@ -217,6 +218,7 @@ struct p11_asym_cipher_ctx {
 	PROVIDER_CTX *prov_ctx;
 	P11_KEYDATA *keydata;
 	int pad_mode;      /* RSA padding mode */
+	int native_implicit_rejection; /* Fixed by the module, not a software switch */
 	char *oaep_mdname; /* optional, default = SHA1 in many PKCS#11/OpenSSL flows */
 	char *mgf1_mdname; /* optional, default = oaep_mdname */
 	unsigned char *oaep_label;
@@ -267,6 +269,18 @@ static void PROVIDER_CTX_get_environment_parameters(PROVIDER_CTX *prov_ctx)
 	}
 }
 
+/* A module capability must not depend on the loader's search path. */
+static int absolute_module_path(const char *path)
+{
+#ifdef _WIN32
+	return (path[0] == '\\' && path[1] == '\\') ||
+		(isalpha((unsigned char)path[0]) && path[1] == ':' &&
+			(path[2] == '\\' || path[2] == '/'));
+#else
+	return path[0] == '/';
+#endif
+}
+
 /*
  * Retrieve provider-specific parameters. The parameters are returned by
  * reference, not as copies, and so the elements of the param array must have
@@ -276,7 +290,9 @@ static int PROVIDER_CTX_get_specific_parameters(PROVIDER_CTX *prov_ctx)
 {
 	int rv;
 	PROVIDER_PARAMS params = {0};
+	char *rejection = NULL;
 	OSSL_PARAM specific_params[] = {
+		{"rsa_pkcs1_implicit_rejection", OSSL_PARAM_UTF8_PTR, &rejection, 0, 0},
 		{"pkcs11_module", OSSL_PARAM_UTF8_PTR, &params.pkcs11_module, 0, 0},
 		{"pin", OSSL_PARAM_UTF8_PTR, &params.pin, 0, 0},
 		{"debug_level", OSSL_PARAM_UTF8_PTR, &params.debug_level, 0, 0},
@@ -301,6 +317,15 @@ static int PROVIDER_CTX_get_specific_parameters(PROVIDER_CTX *prov_ctx)
 		prov_ctx->pkcs11_module = OPENSSL_strdup(DEFAULT_PKCS11_MODULE);
 	}
 #endif
+	/* CKM_RSA_PKCS has no implicit rejection flag. Only trust an explicit
+	 * declaration for the configured module, never an environment override. */
+	if (rejection != NULL) {
+		if (strcmp(rejection, "native") != 0 || !params.pkcs11_module ||
+			!absolute_module_path(params.pkcs11_module) || !prov_ctx->pkcs11_module ||
+			strcmp(params.pkcs11_module, prov_ctx->pkcs11_module) != 0)
+			return 0;
+	}
+	prov_ctx->native_implicit_rejection = rejection != NULL;
 	if (params.pin && (!prov_ctx->params.pin || strcmp(params.pin, prov_ctx->params.pin))) {
 		OPENSSL_free(prov_ctx->pin);
 		prov_ctx->pin = OPENSSL_strdup(params.pin);
@@ -3743,6 +3768,7 @@ P11_ASYM_CIPHER_CTX *p11_asym_cipher_dupctx(P11_ASYM_CIPHER_CTX *asym_ctx)
 
 	/* copy simple scalar state */
 	dst->pad_mode = asym_ctx->pad_mode;
+	dst->native_implicit_rejection = asym_ctx->native_implicit_rejection;
 	dst->oaep_labellen = asym_ctx->oaep_labellen;
 
 	/* share keydata by reference */
@@ -3781,7 +3807,7 @@ err:
 
 /* Initialize asymmetric cipher context with key and reset RSA padding defaults. */
 int p11_asym_cipher_ctx_init(P11_ASYM_CIPHER_CTX *asym_ctx, P11_KEYDATA *keydata,
-	const OSSL_PARAM params[])
+	int decrypt, const OSSL_PARAM params[])
 {
 	if (asym_ctx == NULL || keydata == NULL)
 		return 0;
@@ -3792,6 +3818,9 @@ int p11_asym_cipher_ctx_init(P11_ASYM_CIPHER_CTX *asym_ctx, P11_KEYDATA *keydata
 
 	p11_keydata_free(asym_ctx->keydata);
 	asym_ctx->keydata = keydata;
+	asym_ctx->native_implicit_rejection = decrypt && keydata->is_private &&
+		keydata->type == EVP_PKEY_RSA && keydata->prov_ctx != NULL &&
+		keydata->prov_ctx->native_implicit_rejection;
 
 	/* Temporary workaround for OpenSSL CMS and PKCS#7 paths that do not set
 	 * PKCS#1 v1.5 explicitly for rsaEncryption recipients. See
@@ -3845,8 +3874,10 @@ int p11_asym_cipher_ctx_decrypt(P11_ASYM_CIPHER_CTX *asym_ctx,
 		return 0; /* buffer too small */
 	}
 
-	*outlen = outsize; /* available signature buffer size */
+	*outlen = outsize;
 
+	/* libp11 returns the length or a negative error. A synthetic message
+	 * from a token implementing implicit rejection can have length zero. */
 	return PKCS11_evp_pkey_decrypt(
 		p11_keydata_get_evp_pkey(asym_ctx->keydata),
 		p11_keydata_get_type(asym_ctx->keydata),
@@ -3855,7 +3886,7 @@ int p11_asym_cipher_ctx_decrypt(P11_ASYM_CIPHER_CTX *asym_ctx,
 		asym_ctx->mgf1_mdname,
 		asym_ctx->oaep_label,
 		asym_ctx->oaep_labellen,
-		out, outlen, in, inlen);
+		out, outlen, in, inlen) >= 0;
 }
 
 /* Set asymmetric cipher context parameters from OSSL_PARAM input */
@@ -3864,6 +3895,7 @@ int p11_asym_cipher_ctx_set_params(P11_ASYM_CIPHER_CTX *asym_ctx,
 {
 	const OSSL_PARAM *p;
 	const char *str = NULL;
+	int pad_mode;
 
 	if (asym_ctx == NULL)
 		return 0;
@@ -3875,8 +3907,25 @@ int p11_asym_cipher_ctx_set_params(P11_ASYM_CIPHER_CTX *asym_ctx,
 	/* PAD_MODE (can be int or string)
 	 * EVP_PKEY_CTX_set_rsa_padding(), -pkeyopt rsa_padding_mode:oaep */
 	p = OSSL_PARAM_locate_const(params, OSSL_ASYM_CIPHER_PARAM_PAD_MODE);
-	if (p != NULL && !pad_mode_from_param(p, &asym_ctx->pad_mode))
+	pad_mode = asym_ctx->pad_mode;
+	if (p != NULL && !pad_mode_from_param(p, &pad_mode))
 		return 0;
+
+	/* A caller can require the native behavior, but cannot change it.
+	 * Reject incompatible requests before issuing a private operation. */
+	p = OSSL_PARAM_locate_const(params, OSSL_ASYM_CIPHER_PARAM_IMPLICIT_REJECTION);
+	if (p != NULL) {
+		unsigned int requested;
+		int active = pad_mode == RSA_PKCS1_PADDING &&
+			asym_ctx->native_implicit_rejection;
+
+		if (!OSSL_PARAM_get_uint(p, &requested) || (requested != 0) != active) {
+			PROVIDER_CTX_log(asym_ctx->prov_ctx, LOG_ERR, 6, OPENSSL_LINE,
+				OPENSSL_FUNC, NULL);
+			return 0;
+		}
+	}
+	asym_ctx->pad_mode = pad_mode;
 
 	/* OAEP parameters may arrive before pad-mode, so store them if present. */
 
@@ -3943,6 +3992,11 @@ int p11_asym_cipher_ctx_get_params(P11_ASYM_CIPHER_CTX *asym_ctx, OSSL_PARAM par
 	mgf1_mdname = asym_ctx->mgf1_mdname;
 	if (mgf1_mdname == NULL)
 		mgf1_mdname = oaep_mdname;
+
+	p = OSSL_PARAM_locate(params, OSSL_ASYM_CIPHER_PARAM_IMPLICIT_REJECTION);
+	if (p != NULL && !OSSL_PARAM_set_uint(p, asym_ctx->pad_mode == RSA_PKCS1_PADDING &&
+		asym_ctx->native_implicit_rejection))
+		return 0;
 
 	/* EVP_PKEY_CTX_get_rsa_padding(), not covered by tests */
 	p = OSSL_PARAM_locate(params, OSSL_ASYM_CIPHER_PARAM_PAD_MODE);

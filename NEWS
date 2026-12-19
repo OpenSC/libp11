@@ -12,6 +12,8 @@ New in 0.4.22; unreleased
   Existing OAEP ciphertext does not need re-encryption; use the original OAEP
   parameters when decrypting. See the README for migration and security notes
   (Małgorzata Olszówka).
+* Allow applications to require native RSA PKCS#1 v1.5 implicit rejection
+  from an explicitly configured PKCS#11 module.
 
 New in 0.4.21; 2026-09-07; Michał Trojnara
 * Added PKCS#11 provider support for `openssl genpkey` (Małgorzata Olszówka)

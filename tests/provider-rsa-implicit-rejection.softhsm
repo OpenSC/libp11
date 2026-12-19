@@ -1,0 +1,64 @@
+#!/bin/bash
+
+outdir="output.$$"
+. "${srcdir}/common.sh"
+trap 'cleanup; rm -rf "$outdir"' EXIT
+[[ "${OPENSSL_VERSION}" =~ ^[012]\. ]] && exit 77
+
+init_token rsa 1 libp11 "${ID}" server-key privkey pubkey cert || exit $?
+has_mechanism RSA-PKCS || exit 77
+key="pkcs11:token=libp11-0;object=server-key-0;type=private;pin-value=${PIN}"
+
+# Test the local provider with no assumption about the token's capabilities.
+unset OPENSSL_ENGINES
+export OPENSSL_MODULES="../src/.libs/"
+[[ "$MODULE" = /* ]] || MODULE="$PWD/$MODULE"
+export PKCS11_MODULE_PATH="${MODULE}"
+. "${srcdir}/openssl-settings.sh"
+${WRAPPER} ./rsa-implicit-rejection${EXEEXT} "$key" || exit $?
+
+# Check the disposable 2048-bit RSA fixture directly, independently of
+# pkcs11prov. Not all SoftHSM builds implement implicit rejection.
+dd if=/dev/zero of="$outdir/input" bs=256 count=1 2>/dev/null || exit 1
+if ! LD_LIBRARY_PATH="${TEMP_LD_LIBRARY_PATH}" "${PKCS11_TOOL}" \
+	--module "${MODULE}" --token-label libp11-0 --login --pin "${PIN}" \
+	--id "${ID}" --decrypt --mechanism RSA-PKCS --input-file "$outdir/input" \
+	--output-file "$outdir/native"; then
+	echo "Native implicit rejection unavailable; checked unconfirmed mode only."
+	exit 0
+fi
+
+# SHA-256 of the OpenSSL default provider's synthetic plaintext for this
+# fixture and input. This is a functional check, not a timing guarantee.
+expected=47d81156386644bb0a962666e8b4f5061316ad3a50f52e50d87c71d40a665bd2
+digest=$("${OPENSSL}" dgst -sha256 -r "$outdir/native") || exit 1
+if [[ "${digest%% *}" != "$expected" ]]; then
+	echo "SoftHSM does not match the implicit rejection test vector."
+	exit 1
+fi
+
+cat >"$OPENSSL_CONF" <<EOF
+openssl_conf = init
+[init]
+providers = providers
+[providers]
+pkcs11prov = p11
+default = default_section
+[default_section]
+activate = 1
+[p11]
+activate = 1
+pkcs11_module = "$MODULE"
+rsa_pkcs1_implicit_rejection = native
+EOF
+${WRAPPER} ./rsa-implicit-rejection${EXEEXT} "$key" "$outdir/native" || exit 1
+
+# A different environment path must not inherit the declaration. Use
+# another spelling of the same loadable file so a loader error cannot pass.
+override="${MODULE%/*}/./${MODULE##*/}"
+if PKCS11_MODULE_PATH="$override" "${OPENSSL}" pkey -in "$key" -noout \
+		-propquery '?provider=pkcs11prov' >"$outdir/override.log" 2>&1; then
+	echo "Unexpectedly accepted a different module path"
+	exit 1
+fi
+grep -q 'Failed to set provider parameters' "$outdir/override.log" || exit 1
