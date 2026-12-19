@@ -5,6 +5,13 @@ New in 0.4.22; unreleased
 * Fixed a leak when freeing token-backed EC keys with OpenSSL 1.0.2
 * Fix TLS client authentication with EC keys in the PKCS#11 provider
   and add mutual TLS regression tests (Małgorzata Olszówka)
+* Compatibility change: The PKCS#11 provider now defaults to PKCS#1 v1.5
+  padding for RSA encryption and decryption, for compatibility with OpenSSL
+  CMS and PKCS#7. Applications relying on the previous OAEP default must
+  explicitly select OAEP for both encryption and decryption before upgrading.
+  Existing OAEP ciphertext does not need re-encryption; use the original OAEP
+  parameters when decrypting. See the README for migration and security notes
+  (Małgorzata Olszówka).
 
 New in 0.4.21; 2026-09-07; Michał Trojnara
 * Added PKCS#11 provider support for `openssl genpkey` (Małgorzata Olszówka)
