@@ -2155,6 +2155,18 @@ int p11_keymgmt_get_params(P11_KEYDATA *keydata, OSSL_PARAM params[])
 		return 0;
 #endif /* OPENSSL_VERSION_NUMBER >= 0x30600000L */
 
+	/* TLS 1.3 uses the EC group to select a compatible signature scheme. */
+	p = OSSL_PARAM_locate(params, OSSL_PKEY_PARAM_GROUP_NAME);
+	if (p != NULL && type == EVP_PKEY_EC) {
+		const OSSL_PARAM *group = OSSL_PARAM_locate_const(keydata->params,
+			OSSL_PKEY_PARAM_GROUP_NAME);
+		const char *name = NULL;
+
+		if (group == NULL || !OSSL_PARAM_get_utf8_string_ptr(group, &name) ||
+			name == NULL || !OSSL_PARAM_set_utf8_string(p, name))
+			return 0;
+	}
+
 	encoded_pub = OSSL_PARAM_locate(params, OSSL_PKEY_PARAM_ENCODED_PUBLIC_KEY);
 	raw_pub = OSSL_PARAM_locate(params, OSSL_PKEY_PARAM_PUB_KEY);
 

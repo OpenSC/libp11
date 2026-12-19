@@ -257,6 +257,13 @@ PKG_CHECK_MODULES(
 	[AC_MSG_ERROR([libcrypto >= 1.0.2 is required])]
 )
 
+# libssl is needed only for the provider TLS integration test.
+AS_IF([test "x$LIBP11_OSSL_PROVIDER" = xyes], [
+	PKG_CHECK_MODULES([TEST_SSL], [libssl >= 3.0],
+		[have_test_ssl=yes], [have_test_ssl=no])
+])
+AM_CONDITIONAL([BUILD_TLS_CLIENT_TEST], [test "x$have_test_ssl" = xyes])
+
 AC_CHECK_FUNCS([ X509_get0_notAfter X509_get0_notBefore ])
 
 if test -n "${pkcs11_module}"; then
