@@ -216,7 +216,7 @@ struct p11_signature_ctx {
 struct p11_asym_cipher_ctx {
 	PROVIDER_CTX *prov_ctx;
 	P11_KEYDATA *keydata;
-	int pad_mode;      /* RSA_PKCS1_OAEP_PADDING */
+	int pad_mode;      /* RSA padding mode */
 	char *oaep_mdname; /* optional, default = SHA1 in many PKCS#11/OpenSSL flows */
 	char *mgf1_mdname; /* optional, default = oaep_mdname */
 	unsigned char *oaep_label;
@@ -3779,7 +3779,7 @@ err:
 	return NULL;
 }
 
-/* Initialize asymmetric cipher context with key and reset OAEP defaults. */
+/* Initialize asymmetric cipher context with key and reset RSA padding defaults. */
 int p11_asym_cipher_ctx_init(P11_ASYM_CIPHER_CTX *asym_ctx, P11_KEYDATA *keydata,
 	const OSSL_PARAM params[])
 {
@@ -3793,8 +3793,10 @@ int p11_asym_cipher_ctx_init(P11_ASYM_CIPHER_CTX *asym_ctx, P11_KEYDATA *keydata
 	p11_keydata_free(asym_ctx->keydata);
 	asym_ctx->keydata = keydata;
 
-	/* defaults (important when params don't include them) */
-	asym_ctx->pad_mode = RSA_PKCS1_OAEP_PADDING;
+	/* Temporary workaround for OpenSSL CMS and PKCS#7 paths that do not set
+	 * PKCS#1 v1.5 explicitly for rsaEncryption recipients. See
+	 * https://github.com/openssl/openssl/pull/33842 */
+	asym_ctx->pad_mode = RSA_PKCS1_PADDING;
 
 	OPENSSL_free(asym_ctx->oaep_mdname);
 	asym_ctx->oaep_mdname = NULL; /* default = SHA1 */

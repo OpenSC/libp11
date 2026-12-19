@@ -236,11 +236,33 @@ OSSL_PROVIDER_add_conf_parameter(provider, "pkcs11_module",
 
 ## RSA asymmetric cipher padding
 
-Since libp11-0.4.19, the PKCS#11 provider uses RSA-OAEP padding by default for
-RSA encryption and decryption. OAEP is recommended by OpenSSL for new
-applications because PKCS#1 v1.5 padding has known security limitations.
+**The PKCS#11 provider uses PKCS#1 v1.5 padding by default** for RSA encryption
+and decryption, matching the OpenSSL default provider. This is a temporary
+workaround for OpenSSL CMS and PKCS#7 paths that rely on the provider's default
+for `rsaEncryption` recipients instead of selecting the required padding
+explicitly (see
+[OpenSSL PR #33842](https://github.com/openssl/openssl/pull/33842)).
 
-To decrypt data encrypted using PKCS#1 v1.5 padding, select it explicitly:
+Matching OpenSSL's padding default does not mean matching its decryption
+behavior. The OpenSSL default provider implements implicit rejection for
+PKCS#1 v1.5 decryption since OpenSSL 3.2. The libp11 PKCS#11 provider delegates
+padding validation to the PKCS#11 module and does not guarantee implicit
+rejection (see
+[EVP_PKEY_decrypt(3)](https://docs.openssl.org/master/man3/EVP_PKEY_decrypt/#warnings)).
+
+RSA-OAEP is recommended for new applications. If your application relied on
+the OAEP default in libp11 0.4.19 through 0.4.21, explicitly select
+`rsa_padding_mode:oaep` (or its EVP API equivalent) for both encryption and
+decryption before upgrading. Existing OAEP ciphertext does not need to be
+re-encrypted: select OAEP explicitly and use the original OAEP digest, MGF1
+digest, and label (if used). Supported parameters depend on the PKCS#11 module.
+
+Upgrading does not require re-encrypting existing PKCS#1 v1.5 ciphertext
+either. If you want to convert that data to OAEP, changing the padding option
+is not enough: you must re-encrypt the data, and protocol changes may also be
+needed.
+
+PKCS#1 v1.5 padding can also be selected explicitly:
 ```
 $ openssl pkeyutl -decrypt \
          -inkey "pkcs11:object=my-key;type=private" \
@@ -254,8 +276,8 @@ RSA-OAEP with SHA-256 can be selected explicitly with:
          -pkeyopt rsa_mgf1_md:sha256
 ```
 
-See the [OpenSSL RSA documentation](https://docs.openssl.org/master/man3/RSA_public_encrypt/#description)
-for details and security considerations.
+See [RSA_public_encrypt(3)](https://docs.openssl.org/master/man3/RSA_public_encrypt/#description)
+for further details and security considerations.
 
 # PKCS#11 engine configuration
 
