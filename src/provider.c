@@ -627,6 +627,7 @@ static const OSSL_ITEM *provider_get_reason_strings(void *ctx)
 		{3, "Failed to set store context parameters"},
 		{4, "Failed to encode X.509 certificate"},
 		{5, "OSSL_STORE object callback failed"},
+		{6, "Requested RSA implicit rejection setting is unavailable"},
 		{0, NULL} /* Sentinel value */
 	};
 
@@ -1183,7 +1184,7 @@ static void *asym_cipher_dupctx(void *ctx)
 /* Initialize encryption operation with key. */
 static int asym_cipher_encrypt_init(void *ctx, void *provkey, const OSSL_PARAM params[])
 {
-	return p11_asym_cipher_ctx_init(ctx, provkey, params);
+	return p11_asym_cipher_ctx_init(ctx, provkey, 0, params);
 }
 
 /* Encrypt input data with asymmetric cipher context. */
@@ -1196,7 +1197,7 @@ static int asym_cipher_encrypt(void *ctx, unsigned char *out, size_t *outlen,
 /* Initialize decryption operation with key */
 static int asym_cipher_decrypt_init(void *ctx, void *provkey, const OSSL_PARAM params[])
 {
-	return p11_asym_cipher_ctx_init(ctx, provkey, params);
+	return p11_asym_cipher_ctx_init(ctx, provkey, 1, params);
 }
 
 /* Decrypt input data using asymmetric cipher context or return required output size. */
@@ -1221,6 +1222,7 @@ static const OSSL_PARAM *asym_cipher_gettable_ctx_params(void *ctx, void *provct
 		OSSL_PARAM_int(OSSL_ASYM_CIPHER_PARAM_PAD_MODE, NULL),
 		OSSL_PARAM_utf8_string(OSSL_ASYM_CIPHER_PARAM_MGF1_DIGEST, NULL, 0),
 		OSSL_PARAM_octet_string(OSSL_ASYM_CIPHER_PARAM_OAEP_LABEL, NULL, 0),
+		OSSL_PARAM_uint(OSSL_ASYM_CIPHER_PARAM_IMPLICIT_REJECTION, NULL),
 		OSSL_PARAM_END
 	};
 

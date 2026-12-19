@@ -90,6 +90,7 @@ tests/dup-key-prov
 tests/evp-sign-prov
 tests/fork-change-slot-prov
 tests/rsa-oaep-prov
+tests/rsa-implicit-rejection
 tests/rsa-pss-sign-prov
 tests/rsa-keygen
 tests/ec-duplicate-key
