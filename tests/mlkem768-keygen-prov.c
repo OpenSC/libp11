@@ -61,9 +61,11 @@ static int mlkem_test(EVP_PKEY *private_key, EVP_PKEY *public_key)
 	unsigned char *ciphertext = NULL;
 	unsigned char *secret = NULL;
 	unsigned char *dec_secret = NULL;
+	unsigned char large_secret[64];
 	size_t ciphertext_len = 0;
 	size_t secret_len = 0;
 	size_t dec_secret_len = 0;
+	size_t large_secret_len;
 	size_t ciphertext_size = 0;
 	size_t secret_size = 0;
 	size_t dec_secret_size = 0;
@@ -178,6 +180,21 @@ static int mlkem_test(EVP_PKEY *private_key, EVP_PKEY *public_key)
 		goto cleanup;
 	}
 
+	/* The output buffer may be larger than the shared secret. */
+	large_secret_len = sizeof(large_secret);
+	if (EVP_PKEY_decapsulate(pkey_ctx, large_secret, &large_secret_len,
+			ciphertext, ciphertext_len) <= 0) {
+		fprintf(stderr, "Decapsulation into a larger buffer failed\n");
+		display_openssl_errors();
+		goto cleanup;
+	}
+
+	if (secret_len != large_secret_len ||
+			CRYPTO_memcmp(secret, large_secret, secret_len) != 0) {
+		fprintf(stderr, "Secret decapsulated into a larger buffer does not match\n");
+		goto cleanup;
+	}
+
 	printf("ML-KEM-768 encapsulation/decapsulation successful.\n");
 	ret = 1;
 
@@ -186,6 +203,7 @@ cleanup:
 	OPENSSL_free(ciphertext);
 	OPENSSL_clear_free(secret, secret_size);
 	OPENSSL_clear_free(dec_secret, dec_secret_size);
+	OPENSSL_cleanse(large_secret, sizeof(large_secret));
 	return ret;
 }
 
