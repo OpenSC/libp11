@@ -4444,6 +4444,9 @@ int p11_kem_ctx_decapsulate(P11_KEM_CTX *kem_ctx, unsigned char *out, size_t *ou
 		return 0;
 	}
 
+	/* Request the required secret size, not the caller's buffer capacity. */
+	*outlen = secret_size;
+
 	return PKCS11_evp_pkey_decapsulate(
 		p11_keydata_get_evp_pkey(kem_ctx->keydata),
 		p11_keydata_get_type(kem_ctx->keydata),

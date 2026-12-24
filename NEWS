@@ -3,6 +3,8 @@ NEWS for Libp11 -- History of user visible changes
 New in 0.4.22; unreleased
 * Fixed a crash when signing with a retained RSA key after refreshing slots
 * Fixed a leak when freeing token-backed EC keys with OpenSSL 1.0.2
+* Fixed ML-KEM decapsulation in the PKCS#11 provider when the output buffer
+  is larger than the shared secret (Yi Liu)
 * Fix TLS client authentication with EC keys in the PKCS#11 provider
   and add mutual TLS regression tests (Małgorzata Olszówka)
 * Compatibility change: The PKCS#11 provider now defaults to PKCS#1 v1.5
